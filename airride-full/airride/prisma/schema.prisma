@@ -1,0 +1,191 @@
+// AirRide — Prisma Schema
+// Database: PostgreSQL
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────
+// ENUMS
+// ─────────────────────────────────────────────
+
+enum Role {
+  PASSENGER
+  DRIVER
+  ADMIN
+}
+
+enum JourneyStatus {
+  ACTIVE
+  CANCELLED
+  COMPLETED
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+}
+
+enum VehicleType {
+  SALOON
+  ESTATE
+  MPV
+  MINIVAN
+  EXECUTIVE
+  WHEELCHAIR_ACCESSIBLE
+}
+
+enum LuggageAllowance {
+  STANDARD       // 1 large + 1 hand per passenger
+  ONE_LARGE      // 1 large per passenger
+  CABIN_ONLY
+  NEGOTIABLE
+}
+
+enum PricingType {
+  PER_SEAT
+  WHOLE_CAR
+}
+
+// ─────────────────────────────────────────────
+// USER
+// ─────────────────────────────────────────────
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  passwordHash  String
+  firstName     String
+  lastName      String
+  phone         String?
+  role          Role      @default(PASSENGER)
+  avatarUrl     String?
+  isVerified    Boolean   @default(false)
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  driver        Driver?
+  bookings      Booking[]
+  refreshTokens RefreshToken[]
+
+  @@map("users")
+}
+
+// ─────────────────────────────────────────────
+// DRIVER (extends User 1:1)
+// ─────────────────────────────────────────────
+
+model Driver {
+  id                String    @id @default(cuid())
+  userId            String    @unique
+  licenceNumber     String    @unique
+  licenceAuthority  String
+  licenceExpiry     DateTime
+  vehicleReg        String
+  vehicleType       VehicleType
+  vehicleMake       String?
+  vehicleModel      String?
+  vehicleColour     String?
+  maxSeats          Int
+  isApproved        Boolean   @default(false)
+  approvedAt        DateTime?
+  totalRating       Float     @default(0)
+  totalReviews      Int       @default(0)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  // Relations
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  journeys          Journey[]
+
+  @@map("drivers")
+}
+
+// ─────────────────────────────────────────────
+// JOURNEY
+// ─────────────────────────────────────────────
+
+model Journey {
+  id                String        @id @default(cuid())
+  driverId          String
+  originAddress     String
+  originLat         Float?
+  originLng         Float?
+  destinationName   String        // Airport name
+  destinationCode   String        // IATA code e.g. MAN
+  destinationLat    Float?
+  destinationLng    Float?
+  viaPoints         String[]      // Array of intermediate stop labels
+  pickupAt          DateTime
+  estimatedDropoff  DateTime
+  vehicleType       VehicleType
+  luggageAllowance  LuggageAllowance @default(STANDARD)
+  totalSeats        Int
+  availableSeats    Int
+  pricingType       PricingType
+  priceAmount       Decimal       @db.Decimal(10, 2)
+  notes             String?
+  status            JourneyStatus @default(ACTIVE)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  // Relations
+  driver            Driver        @relation(fields: [driverId], references: [id])
+  bookings          Booking[]
+
+  @@index([destinationCode, pickupAt, status])
+  @@index([driverId])
+  @@map("journeys")
+}
+
+// ─────────────────────────────────────────────
+// BOOKING
+// ─────────────────────────────────────────────
+
+model Booking {
+  id            String        @id @default(cuid())
+  journeyId     String
+  passengerId   String
+  seatsBooked   Int           @default(1)
+  totalPrice    Decimal       @db.Decimal(10, 2)
+  status        BookingStatus @default(PENDING)
+  notes         String?
+  confirmedAt   DateTime?
+  cancelledAt   DateTime?
+  completedAt   DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  // Relations
+  journey       Journey       @relation(fields: [journeyId], references: [id])
+  passenger     User          @relation(fields: [passengerId], references: [id])
+
+  @@unique([journeyId, passengerId])
+  @@index([passengerId])
+  @@map("bookings")
+}
+
+// ─────────────────────────────────────────────
+// REFRESH TOKENS (JWT rotation)
+// ─────────────────────────────────────────────
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("refresh_tokens")
+}
